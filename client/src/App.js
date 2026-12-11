@@ -77,6 +77,24 @@ function getTasksForBoardColumn(tasks, columnId, orgData) {
     if (type === "department") return tasks.filter(task => task.assigneeType === "department" && String(task.assigneeDepartment?._id) === id);
     return [];
 }
+function BoardToolbar({ query, onQueryChange, sortBy, onSortChange, taskCount }) {
+    return _jsxs("div", { className: "board-toolbar", children: [
+        _jsxs("label", { className: "board-search", children: [
+            _jsx("span", { "aria-hidden": "true", children: "⌕" }),
+            _jsx("input", { value: query, onChange: event => onQueryChange(event.target.value), placeholder: "Search tasks or people", "aria-label": "Search tasks or people" })
+        ] }),
+        _jsxs("label", { className: "board-sort-control", children: [
+            _jsx("span", { children: "Sort by" }),
+            _jsxs("select", { value: sortBy, onChange: event => onSortChange(event.target.value), "aria-label": "Sort tasks", children: [
+                _jsx("option", { value: "deadline", children: "Due date" }),
+                _jsx("option", { value: "priority", children: "Priority" }),
+                _jsx("option", { value: "recent", children: "Recently updated" })
+            ] })
+        ] }),
+        _jsx("span", { className: "board-drag-hint", children: "↔ Drag a card onto a teammate to delegate" }),
+        _jsx("span", { className: "board-result-count", children: `${taskCount} ${taskCount === 1 ? "task" : "tasks"}` })
+    ] });
+}
 function AuthPage({ onAuth }) {
     const [mode, setMode] = useState("login");
     const [fullName, setFullName] = useState("");
@@ -242,10 +260,13 @@ function MembersPage({ orgData, onRefresh }) {
 }
 function TaskBoard({ orgData, user, onlyMine = false }) {
     const [tasks, setTasks] = useState([]);
+    const [query, setQuery] = useState("");
+    const [sortBy, setSortBy] = useState("deadline");
     const [selected, setSelected] = useState(null);
     const [createOpen, setCreateOpen] = useState(false);
     const [message, setMessage] = useState("");
     const [dragged, setDragged] = useState(null);
+    const [dragOverColumn, setDragOverColumn] = useState(null);
     async function refreshTasks() {
         const response = await api.get("/tasks");
         let next = response.data.tasks.map((task) => ({
@@ -291,7 +312,17 @@ function TaskBoard({ orgData, user, onlyMine = false }) {
         setDragged(null);
     }
     const columns = getBoardColumns(orgData);
-    return (_jsxs("div", { children: [_jsxs("div", { className: "page-heading", children: [_jsxs("div", { children: [_jsx("p", { className: "eyebrow", children: onlyMine ? "PERSONAL WORK" : "ORGANIZATION WORK" }), _jsx("h1", { children: onlyMine ? "My Tasks" : "Task Board" })] }), orgData?.organization && _jsx("button", { className: "primary-button", onClick: () => setCreateOpen(true), children: "+ Create task" })] }), message && _jsx("div", { className: "notice", children: message }), !orgData?.organization ? (_jsxs("div", { className: "empty-state", children: [_jsx("h2", { children: "No task workspace yet" }), _jsx("p", { children: "Create an organization first." })] })) : (_jsx("section", { className: "task-board", children: columns.map(([positionId, label]) => (_jsxs("article", { className: "task-column", onDragOver: e => e.preventDefault(), onDrop: () => dropDestination(positionId), children: [_jsxs("header", { children: [_jsxs("div", { children: [_jsx("span", { className: "column-dot" }), _jsx("h2", { children: label })] }), _jsx("strong", { children: getTasksForBoardColumn(tasks, positionId, orgData).length })] }), _jsxs("div", { className: "task-list", children: [getTasksForBoardColumn(tasks, positionId, orgData).map(task => (_jsxs("button", { className: "task-card", draggable: true, onDragStart: () => setDragged(task._id), onClick: () => setSelected(task), children: [_jsxs("div", { className: "task-card-top", children: [_jsx("span", { className: `priority ${task.priority.toLowerCase()}`, children: task.priority }), _jsx("span", { children: "\u00B7\u00B7\u00B7" })] }), _jsx("h3", { children: task.title }), _jsx("p", { children: task.description || "No description" }), _jsxs("div", { className: "task-card-meta", children: [_jsxs("span", { children: ["\u25F7 ", new Date(task.deadline).toLocaleDateString()] }), _jsx("span", { children: getTaskAssigneeLabel(task, orgData, positionId) })] })] }, task._id))), getTasksForBoardColumn(tasks, positionId, orgData).length === 0 && _jsx("div", { className: "column-empty", children: "No tasks" })] })] }, positionId))) })), createOpen && _jsx(CreateTaskModal, { orgData: orgData, onClose: () => setCreateOpen(false), onCreated: async () => { setCreateOpen(false); await refreshTasks(); } }), selected && _jsx(TaskDetail, { task: selected, orgData: orgData, onClose: () => setSelected(null), onRefresh: refreshTasks })] }));
+    const queryText = query.trim().toLowerCase();
+    const priorityRank = { Urgent: 0, High: 1, Medium: 2, Low: 3 };
+    const visibleTasks = tasks
+        .filter(task => !queryText || `${task.title} ${task.description} ${task.assigneeMember?.fullName || ""} ${task.assigneePosition?.name || ""} ${task.assigneeDepartment?.name || ""}`.toLowerCase().includes(queryText))
+        .slice()
+        .sort((a, b) => sortBy === "priority"
+            ? priorityRank[a.priority] - priorityRank[b.priority]
+            : sortBy === "recent"
+                ? new Date(b.updatedAt || b.createdAt) - new Date(a.updatedAt || a.createdAt)
+                : new Date(a.deadline) - new Date(b.deadline));
+    return (_jsxs("div", { children: [_jsxs("div", { className: "page-heading", children: [_jsxs("div", { children: [_jsx("p", { className: "eyebrow", children: onlyMine ? "PERSONAL WORK" : "ORGANIZATION WORK" }), _jsx("h1", { children: onlyMine ? "My Tasks" : "Task Board" })] }), orgData?.organization && _jsx("button", { className: "primary-button", onClick: () => setCreateOpen(true), children: "+ Create task" })] }), _jsx(BoardToolbar, { query, onQueryChange: setQuery, sortBy, onSortChange: setSortBy, taskCount: visibleTasks.length }), message && _jsx("div", { className: "notice", children: message }), !orgData?.organization ? (_jsxs("div", { className: "empty-state", children: [_jsx("h2", { children: "No task workspace yet" }), _jsx("p", { children: "Create an organization first." })] })) : (_jsx("section", { className: "task-board", children: columns.map(([positionId, label]) => (_jsxs("article", { className: dragOverColumn === positionId ? "task-column drop-target" : "task-column", onDragOver: e => { e.preventDefault(); e.dataTransfer.dropEffect = "move"; setDragOverColumn(positionId); }, onDrop: () => { setDragOverColumn(null); dropDestination(positionId); }, children: [_jsxs("header", { children: [_jsxs("div", { children: [_jsx("span", { className: "column-dot" }), _jsx("h2", { children: label })] }), _jsx("strong", { children: getTasksForBoardColumn(visibleTasks, positionId, orgData).length })] }), _jsxs("div", { className: "task-list", children: [getTasksForBoardColumn(visibleTasks, positionId, orgData).map(task => (_jsxs("button", { className: dragged === task._id ? "task-card dragging" : "task-card", draggable: true, onDragStart: event => { setDragged(task._id); event.dataTransfer.effectAllowed = "move"; event.dataTransfer.setData("text/plain", String(task._id)); }, onDragEnd: () => { setDragged(null); setDragOverColumn(null); }, onClick: () => setSelected(task), children: [_jsxs("div", { className: "task-card-top", children: [_jsx("span", { className: `priority ${task.priority.toLowerCase()}`, children: task.priority }), _jsx("span", { children: "\u00B7\u00B7\u00B7" })] }), _jsx("h3", { children: task.title }), _jsx("p", { children: task.description || "No description" }), _jsxs("div", { className: "task-card-meta", children: [_jsxs("span", { children: ["\u25F7 ", new Date(task.deadline).toLocaleDateString()] }), _jsx("span", { children: getTaskAssigneeLabel(task, orgData, positionId) })] })] }, task._id))), getTasksForBoardColumn(visibleTasks, positionId, orgData).length === 0 && _jsx("div", { className: "column-empty", children: "No tasks" })] })] }, positionId))) })), createOpen && _jsx(CreateTaskModal, { orgData: orgData, onClose: () => setCreateOpen(false), onCreated: async () => { setCreateOpen(false); await refreshTasks(); } }), selected && _jsx(TaskDetail, { task: selected, orgData: orgData, onClose: () => setSelected(null), onRefresh: refreshTasks })] }));
 }
 function CreateTaskModal({ orgData, onClose, onCreated, parent }) {
     const [title, setTitle] = useState("");
